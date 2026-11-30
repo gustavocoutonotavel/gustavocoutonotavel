@@ -1,0 +1,48 @@
+diff --git a/backend/app/utils/openai_chat_compat.py b/backend/app/utils/openai_chat_compat.py
+index f0ce937..8464406 100644
+--- a/backend/app/utils/openai_chat_compat.py
++++ b/backend/app/utils/openai_chat_compat.py
+@@ -17,6 +17,22 @@ def is_gpt5_family(model: Optional[str]) -> bool:
+     return model.strip().lower().startswith("gpt-5")
+ 
+ 
++def is_claude_family(model: Optional[str]) -> bool:
++    """Return True for Anthropic Claude models (OpenAI-compatible endpoint)."""
++    if not model:
++        return False
++    return model.strip().lower().startswith("claude")
++
++
++# Claude via https://api.anthropic.com/v1/ (OpenAI compatibility layer):
++# - temperature below 1 returns 400 on Claude 4.7+ models -> omit it
++# - response_format accepts only strict json_schema; json_object -> 400.
++#   The prompts already ask for JSON and the callers strip code fences,
++#   so the field is simply omitted.
++# - max_tokens is required by the Messages API -> default when unset
++CLAUDE_DEFAULT_MAX_TOKENS = 16000
++
++
+ def create_chat_completion(
+     client: Any,
+     *,
+@@ -40,11 +56,18 @@ def create_chat_completion(
+         "messages": messages,
+     }
+ 
++    gpt5_family = is_gpt5_family(model)
++    claude_family = is_claude_family(model)
++
++    if claude_family:
++        if response_format is not None and response_format.get("type") == "json_schema":
++            kwargs["response_format"] = response_format
++        kwargs["max_tokens"] = max_tokens or CLAUDE_DEFAULT_MAX_TOKENS
++        return client.chat.completions.create(**kwargs)
++
+     if response_format is not None:
+         kwargs["response_format"] = response_format
+ 
+-    gpt5_family = is_gpt5_family(model)
+-
+     if temperature is not None and not gpt5_family:
+         kwargs["temperature"] = temperature
+ 
